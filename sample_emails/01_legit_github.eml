@@ -1,0 +1,14 @@
+From: GitHub <notifications@github.com>
+To: valentin@tu-sofia.bg
+Subject: [tu-sofia/cybersec-lab] Pull request #14 merged
+Authentication-Results: mx.google.com; dkim=pass header.i=@github.com; spf=pass; dmarc=pass
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Hi Valentin,
+
+Your pull request #14 in tu-sofia/cybersec-lab was successfully merged into main.
+You can review the commit diff here: https://github.com/features/security
+
+Best regards,
+GitHub Notifications

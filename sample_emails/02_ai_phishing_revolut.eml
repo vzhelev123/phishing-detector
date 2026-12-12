@@ -1,0 +1,14 @@
+From: Revolut Security Team <alerts@revolut-verify-account.xyz>
+Reply-To: support-desk@secure-auth-check.top
+Return-Path: <bounce@mailer-node44.xyz>
+Subject: Action required: Confirm your updated European IBAN details
+Authentication-Results: mx.google.com; dkim=fail; spf=fail; dmarc=fail
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<p>Dear Valued Customer,</p>
+<p>As part of our annual European banking compliance review, please confirm your account details within 24 hours to avoid temporary card restrictions.</p>
+<p>Review your profile securely here: <a href="http://bit.ly/revolut-iban-login-verify">https://www.revolut.com/security-check</a></p>
+<p>Kind regards,<br>Revolut Compliance Operations</p>
+</body></html>

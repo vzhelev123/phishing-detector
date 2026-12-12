@@ -1,0 +1,25 @@
+# Secrets & local credentials (NEVER commit .env!)
+.env
+
+# Python virtual environments & cache
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# IDE & OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Downloaded public datasets (>50 MB) — auto-downloaded by train_and_eval.py
+data/*.csv
+
+# Local scan reports (keep directory structure via .gitkeep)
+results/eml_scan_report.json
+results/external_eval_*.json
+results/predictions_*.csv
