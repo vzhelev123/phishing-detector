@@ -29,8 +29,8 @@
 
 ### 1. Клониране на репозитория
 ```bash
-git clone <URL-НА-ТОЗИ-РЕПОЗИТОРИЙ>
-cd phishing_detector
+git clone https://github.com/vzhelev123/phishing-detector.git
+cd phishing-detector
 ```
 
 ### 2. Създаване на виртуална среда и инсталиране на зависимостите
