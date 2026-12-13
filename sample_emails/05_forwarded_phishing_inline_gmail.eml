@@ -1,0 +1,18 @@
+From: Teacher <teacher@example.com>
+To: student-inbox@example.com
+Subject: Fwd: Your password expires today
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Виж този имейл.
+
+---------- Forwarded message ---------
+From: Microsoft 365 <security-alert@micros0ft-account-verify.online>
+Date: Fri, 11 Dec 2026 at 09:14
+Subject: Your password expires today
+To: <teacher@example.com>
+
+
+Your Microsoft 365 password expires in 2 hours.
+Keep your current password here: https://micros0ft-account-verify.online/login/keep-password
+Microsoft Security Team

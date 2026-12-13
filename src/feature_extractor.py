@@ -5,7 +5,11 @@ import re
 from urllib.parse import urlparse
 
 from src.domain_checker import (
+    PROTECTED_BRANDS,
     RISKY_TLDS,
+    _get_domain_age_days,
+    detect_brand_spoof,
+    split_domain_parts,
     split_domain_parts_fast,
 )
 from src.sandbox_runner import DANGEROUS_EXTS, SHORTENERS
@@ -205,11 +209,44 @@ def extract_feature_vector_from_parsed(parsed_email: dict) -> dict:
     )
 
 
+# Официални домейни, на които форма за парола е нормална (истинска страница за вход)
+TRUSTED_LOGIN_DOMAINS = set(PROTECTED_BRANDS.values()) | {
+    "github.com", "gitlab.com", "live.com", "microsoftonline.com", "office.com", "outlook.com",
+    "yahoo.com", "linkedin.com", "dropbox.com", "twitter.com", "x.com", "youtube.com",
+    "abv.bg", "dir.bg", "icloud.com", "proton.me",
+}
+
+
+def password_page_is_trusted(final_url: str, live_dns: bool = True) -> tuple[bool, str]:
+    """
+    Форма за парола е подозрителна само на непознат/нов сайт. На официален или дълго съществуващ
+    HTTPS домейн (github.com/login, accounts.google.com) тя е нормална и не се брои за риск.
+    """
+    try:
+        pu = urlparse(final_url or "")
+        host, scheme = (pu.hostname or "").lower(), pu.scheme.lower()
+    except ValueError:
+        return False, ""
+    if scheme != "https" or not host:
+        return False, ""
+    _, label, suf, reg = split_domain_parts(host)
+    if reg in TRUSTED_LOGIN_DOMAINS:
+        return True, f"официален домейн {reg}"
+    if suf.split(".")[-1] in RISKY_TLDS or detect_brand_spoof("", label, reg)[0]:
+        return False, ""
+    if live_dns:
+        age = _get_domain_age_days(reg)
+        if age >= 365:
+            return True, f"{reg} съществува от {age} дни"
+    return False, ""
+
+
 def compute_live_security_layers(
     parsed_email: dict,
     domain_info: dict,
     sandbox_reports: list[dict],
     features: dict,
+    live_dns: bool = True,
 ) -> tuple[float, float, list[str], bool]:
     infra_score = 0.0
     sandbox_score = 0.0
@@ -260,8 +297,11 @@ def compute_live_security_layers(
             sandbox_score += 0.75
             reasons.append(f"Sandbox ({mode}): Линкът инициира изтегляне на файл ({rep.get('download_filename') or rep.get('final_url')})")
         if rep.get("has_password_input"):
-            sandbox_score += 0.55
-            reasons.append(f"Sandbox ({mode}): Отворената страница съдържа форма за въвеждане на парола ({rep.get('final_url')})")
+            trusted, why = password_page_is_trusted(rep.get("final_url", ""), live_dns=live_dns)
+            rep["password_page_trusted"] = why if trusted else ""
+            if not trusted:
+                sandbox_score += 0.55
+                reasons.append(f"Sandbox ({mode}): Отворената страница съдържа форма за въвеждане на парола ({rep.get('final_url')})")
         if rep.get("external_form_action"):
             sandbox_score += 0.50
             reasons.append(f"Sandbox ({mode}): Формата изпраща данни към външен домейн")
@@ -277,7 +317,13 @@ def compute_live_security_layers(
         if rep.get("is_ip_url"):
             sandbox_score += 0.40
             reasons.append(f"Sandbox ({mode}): Линкът сочи директно към IP адрес вместо домейн")
-        if not rep.get("https_final", True) and not rep.get("is_ip_url"):
+        if rep.get("blocked_private_target"):
+            sandbox_score += 0.30
+            reasons.append(f"Sandbox ({mode}): Линкът сочи към локален/вътрешен мрежов адрес ({rep.get('input_url')})")
+        # Ако страницата не се е отворила, гледаме схемата на самия линк (иначе всеки недостъпен https линк би бил "HTTP")
+        insecure = (not rep.get("https_final", True)) if rep.get("reachable", True) \
+            else str(rep.get("input_url", "")).lower().startswith("http://")
+        if insecure and not rep.get("is_ip_url") and not rep.get("blocked_private_target"):
             sandbox_score += 0.15
             reasons.append(f"Sandbox ({mode}): Некриптиран HTTP линк без валиден HTTPS")
 

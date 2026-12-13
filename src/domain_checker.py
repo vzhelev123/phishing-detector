@@ -1,5 +1,5 @@
 import re
-import socket
+import threading
 from datetime import datetime, timezone
 
 try:
@@ -111,51 +111,84 @@ def detect_brand_spoof(from_name: str, dom_label: str, reg_domain: str) -> tuple
         .replace("4", "a")
         .replace("5", "s")
     )
+    # Сравняваме по цели думи/токени, иначе "chase" се намира в "purchase", "apple" в "pineapple" и т.н.
+    name_tokens = set(re.split(r"[^a-z0-9]+", fn)) - {""}
+    dom_tokens = [t for t in re.split(r"[^a-z0-9]+", norm_dom) if t]
     for brand, official_domain in PROTECTED_BRANDS.items():
         if reg_domain == official_domain:
             continue
-        if brand in fn and reg_domain != official_domain:
+        if brand in name_tokens:
             return 1, brand
-        if brand in norm_dom or (len(brand) >= 5 and len(norm_dom) >= 4 and abs(len(norm_dom) - len(brand)) <= 1 and _levenshtein(norm_dom, brand) <= 1):
+        if brand in dom_tokens or norm_dom.startswith(brand):
+            return 1, brand
+        if len(brand) >= 5 and any(
+            len(t) >= 4 and abs(len(t) - len(brand)) <= 1 and _levenshtein(t, brand) <= 1 for t in dom_tokens
+        ):
             return 1, brand
     return 0, ""
 
 
-def _dns_txt(qname: str, timeout: float = 2.5) -> list[str]:
+def _dns_resolve(qname: str, rtype: str, timeout: float = 2.5) -> list | None:
+    """
+    Списък с отговори (празен = записът наистина ЛИПСВА) или None = не можахме да проверим
+    (няма интернет, DNS сървърът не отговаря, няма dnspython). Важно е да не бъркаме двете:
+    без интернет всеки легитимен домейн иначе би изглеждал като "без MX/SPF/DMARC".
+    """
     if dns is None:
-        return []
-    resolver = dns.resolver.Resolver()
-    resolver.lifetime = timeout
-    resolver.timeout = timeout
+        return None
     try:
-        answers = resolver.resolve(qname, "TXT")
-        return [b"".join(r.strings).decode("utf-8", errors="ignore") for r in answers]
-    except Exception:
-        return []
-
-
-def _dns_mx_exists(domain: str, timeout: float = 2.5) -> bool:
-    if dns is not None:
         resolver = dns.resolver.Resolver()
         resolver.lifetime = timeout
         resolver.timeout = timeout
-        try:
-            answers = resolver.resolve(domain, "MX")
-            return len(answers) > 0
-        except Exception:
-            pass
-    try:
-        socket.gethostbyname(domain)
-        return True
+        return list(resolver.resolve(qname, rtype))
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+        return []
     except Exception:
-        return False
+        return None
 
 
-def _get_domain_age_days(reg_domain: str) -> int:
+def _dns_txt(qname: str, timeout: float = 2.5) -> list[str] | None:
+    answers = _dns_resolve(qname, "TXT", timeout)
+    if answers is None:
+        return None
+    return [b"".join(r.strings).decode("utf-8", errors="ignore") for r in answers]
+
+
+def _dns_mx_exists(domain: str, timeout: float = 2.5) -> bool | None:
+    """True/False, или None ако DNS не може да бъде проверен."""
+    mx = _dns_resolve(domain, "MX", timeout)
+    if mx is None:
+        return None
+    if mx:
+        return True
+    # Без MX пощата може да се доставя и директно към A записа (RFC 5321)
+    a = _dns_resolve(domain, "A", timeout)
+    if a is None:
+        return None
+    return bool(a)
+
+
+def _get_domain_age_days(reg_domain: str, timeout: float = 8.0) -> int:
+    """Възраст на домейна в дни; -1 ако е неизвестна. Никога не чака повече от timeout секунди."""
     if whois is None or not reg_domain:
         return -1
+    box: dict = {}
+
+    def worker():
+        try:
+            box["w"] = whois.whois(reg_domain, timeout=int(timeout))
+        except TypeError:  # по-стари версии на python-whois без параметър timeout
+            box["w"] = whois.whois(reg_domain)
+        except Exception:
+            pass
+
+    t = threading.Thread(target=worker, daemon=True)
+    t.start()
+    t.join(timeout)
+    w = box.get("w")
+    if w is None:
+        return -1
     try:
-        w = whois.whois(reg_domain)
         cdate = w.creation_date
         if isinstance(cdate, list):
             cdate = cdate[0]
@@ -180,8 +213,11 @@ def check_domain_and_headers(parsed_email: dict, live_dns: bool = True) -> dict:
     sub_str, dom_label, suf_str, reg_domain = split_domain_parts(from_domain)
     tld = suf_str.split(".")[-1].lower() if suf_str else ""
 
-    reply_mismatch = int(bool(reply_domain and from_domain and reply_domain != from_domain))
-    return_mismatch = int(bool(return_domain and from_domain and return_domain != from_domain))
+    # Сравняваме регистрираните домейни: bounce@mail.github.com спрямо notifications@github.com не е несъответствие
+    reply_reg = split_domain_parts(reply_domain)[3] if reply_domain else ""
+    return_reg = split_domain_parts(return_domain)[3] if return_domain else ""
+    reply_mismatch = int(bool(reply_reg and reg_domain and reply_reg != reg_domain))
+    return_mismatch = int(bool(return_reg and reg_domain and return_reg != reg_domain))
     is_free_provider = int(reg_domain in FREE_EMAIL_PROVIDERS)
     is_risky_tld = int(tld in RISKY_TLDS)
     has_ip_domain = int(bool(re.match(r"^\d+\.\d+\.\d+\.\d+$", from_domain)))
@@ -195,18 +231,27 @@ def check_domain_and_headers(parsed_email: dict, live_dns: bool = True) -> dict:
     header_dkim_fail = int("dkim=fail" in auth_hdr)
     header_dmarc_fail = int("dmarc=fail" in auth_hdr)
 
+    # 1 = неутрално (не броим като риск), когато проверката е изключена или не може да се направи
     mx_valid = 1
     dns_has_spf = 1
     dns_has_dmarc = 1
     domain_age_days = -1
+    dns_unavailable = 0
 
     if live_dns and reg_domain and not has_ip_domain:
-        mx_valid = int(_dns_mx_exists(reg_domain))
-        txt_records = _dns_txt(reg_domain)
-        dns_has_spf = int(any("v=spf1" in t.lower() for t in txt_records))
-        dmarc_records = _dns_txt(f"_dmarc.{reg_domain}")
-        dns_has_dmarc = int(any("v=dmarc1" in t.lower() for t in dmarc_records))
-        domain_age_days = _get_domain_age_days(reg_domain)
+        mx = _dns_mx_exists(reg_domain)
+        if mx is None:
+            # DNS не отговаря (няма интернет / блокиран DNS) -> пропускаме DNS/WHOIS вместо да даваме фалшив риск
+            dns_unavailable = 1
+        else:
+            mx_valid = int(mx)
+            txt_records = _dns_txt(reg_domain)
+            if txt_records is not None:
+                dns_has_spf = int(any("v=spf1" in t.lower() for t in txt_records))
+            dmarc_records = _dns_txt(f"_dmarc.{reg_domain}")
+            if dmarc_records is not None:
+                dns_has_dmarc = int(any("v=dmarc1" in t.lower() for t in dmarc_records))
+            domain_age_days = _get_domain_age_days(reg_domain)
     elif has_ip_domain or not reg_domain:
         mx_valid = 0
         dns_has_spf = 0
@@ -233,4 +278,5 @@ def check_domain_and_headers(parsed_email: dict, live_dns: bool = True) -> dict:
         "brand_spoof": brand_spoof,
         "spoofed_brand": spoofed_brand,
         "domain_age_days": domain_age_days,
+        "dns_unavailable": dns_unavailable,
     }

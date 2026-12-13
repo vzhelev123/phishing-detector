@@ -1,0 +1,31 @@
+From: Teacher <teacher@example.com>
+To: student-inbox@example.com
+Subject: Fwd: Your parcel could not be delivered
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="OUTER"
+
+--OUTER
+Content-Type: text/plain; charset="utf-8"
+
+Получих това днес, провери го.
+
+--OUTER
+Content-Type: message/rfc822
+Content-Disposition: inline; filename="Your parcel could not be delivered"
+
+From: DHL Express <noreply@dhl-parcel-redelivery.top>
+Reply-To: support@parcel-help-desk.icu
+To: teacher@example.com
+Subject: Your parcel could not be delivered
+Authentication-Results: mx.example.com; spf=fail; dkim=none; dmarc=fail
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<p>Dear customer,</p>
+<p>We were unable to deliver your parcel because of an unpaid customs fee (1.99 EUR).</p>
+<p>Please confirm your address and pay here: <a href="http://dhl-parcel-redelivery.top/track/login?id=88412">https://www.dhl.com/track</a></p>
+<p>DHL Express</p>
+</body></html>
+
+--OUTER--

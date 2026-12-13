@@ -23,3 +23,10 @@ data/*.csv
 results/eml_scan_report.json
 results/external_eval_*.json
 results/predictions_*.csv
+
+# Test cache
+.pytest_cache/
+
+# Continual learning: local feedback samples & archived model versions
+data/feedback/
+models/history/

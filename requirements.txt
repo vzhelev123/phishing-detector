@@ -1,11 +1,17 @@
-tensorflow>=2.16.0
-scikit-learn>=1.4.0
-pandas>=2.2.0
-numpy>=1.26.0
-matplotlib>=3.8.0
-dnspython>=2.6.0
-python-whois>=0.9.4
-beautifulsoup4>=4.12.0
-requests>=2.31.0
-tldextract>=5.1.0
-python-dotenv>=1.0.1
+# Горни граници: моделът е записан с Keras 3 — бъдеща мажорна версия може да не го зареди
+tensorflow>=2.16.0,<3
+scikit-learn>=1.4.0,<2
+pandas>=2.2.0,<4
+numpy>=1.26.0,<3
+matplotlib>=3.8.0,<4
+dnspython>=2.6.0,<3
+python-whois>=0.9.4,<1
+beautifulsoup4>=4.12.0,<5
+requests>=2.31.0,<3
+certifi>=2023.7.22
+tldextract>=5.1.0,<6
+python-dotenv>=1.0.1,<2
+# Локален URL sandbox без Docker (Chromium се изтегля автоматично при първото пускане)
+playwright>=1.45.0,<2
+# Автоматични тестове
+pytest>=8.0

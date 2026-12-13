@@ -2,7 +2,15 @@ import argparse
 import json
 import os
 import random
+import sys
 from pathlib import Path
+
+# Windows: конзолата/пренасочен изход често е cp1252 и гърми на кирилица -> принудително UTF-8
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
@@ -25,6 +33,7 @@ from sklearn.metrics import (
 
 from src.dataset_loader import load_any_dataset
 from src.nn_model import SafeFeatureScaler, build_tabular_nn, save_bundle, load_bundle
+from src.continual_learning import save_learning_buffers
 
 SEED = 42
 
@@ -122,6 +131,11 @@ def main():
         action="store_true",
         help="Само тества вече обучения модел върху друга външна база данни (--dataset)",
     )
+    parser.add_argument(
+        "--buffers-only",
+        action="store_true",
+        help="Само създава models/learning_buffers.npz (тестов сет + извадка за самообучението) без ново обучение",
+    )
     args = parser.parse_args()
 
     set_seeds(SEED)
@@ -182,6 +196,18 @@ def main():
     print(f"\n=== Стратифицирано разделяне (70% / 15% / 15%) ===")
     print(f"Train: {len(X_train)} | Val: {len(X_val)} | Test: {len(X_test)}")
 
+    # Буфери за непрекъснатото самообучение: тестовият сет служи като предпазител, а извадката от
+    # train се смесва с новите примери, за да не "забрави" мрежата наученото.
+    model_dir.mkdir(parents=True, exist_ok=True)
+    buf_path = save_learning_buffers(model_dir, X_train, y_train, X_test, y_test, seed=SEED)
+    print(f"Буфери за самообучението: {buf_path}")
+    if args.buffers_only:
+        if (model_dir / "phishing_nn.keras").exists():
+            model, scaler, _ = load_bundle(model_dir)
+            m = evaluate_predictions(y_test, model.predict(scaler.transform(X_test), verbose=0).ravel())
+            print(f"Проверка на текущия модел върху запазения тестов сет: Accuracy={m['accuracy']*100:.2f}% | F1={m['f1']*100:.2f}%")
+        return
+
     scaler = SafeFeatureScaler()
     X_train_s = scaler.fit_transform(X_train)
     X_val_s = scaler.transform(X_val)
@@ -211,7 +237,7 @@ def main():
     print(f"Precision: {metrics['precision']*100:.2f}%")
     print(f"Recall   : {metrics['recall']*100:.2f}%")
     print(f"F1-Score : {metrics['f1']*100:.2f}%")
-    print(f"ROC-AUC  : {metrics['roc_auc']:.4f}")
+    print(f"ROC-AUC  : {metrics['roc_auc']:.4f}" if metrics["roc_auc"] is not None else "ROC-AUC  : N/A (един клас)")
     print(f"FPR      : {metrics['fpr']*100:.2f}% (TN={metrics['tn']}, FP={metrics['fp']}, FN={metrics['fn']}, TP={metrics['tp']})")
 
     save_bundle(model, scaler, model_dir, {
